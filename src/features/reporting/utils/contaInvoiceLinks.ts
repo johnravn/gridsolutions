@@ -12,8 +12,14 @@ export type ContaInvoiceListHit = {
   invoiceDueDate?: string | null
   customerName?: string | null
   customerId?: number
-  /** Conta organization / sender reference (“Our ref” in Grid). */
+  /**
+   * Conta PDF “Vår ref” (sender contact). Present on full invoice GET;
+   * Conta list/search OpenAPI omits it — callers may enrich.
+   * Not `customerReference` (“Deres/Din ref”).
+   */
   orgReference?: string | null
+  /** Conta PDF “Deres/Din ref” (customer contact) — not Our ref. */
+  customerReference?: string | null
   sumNet?: number
   sumTotal?: number
   sumRemaining?: number
@@ -28,6 +34,13 @@ export type GridContaInvoiceLink = {
   /** From `job_invoices.invoice_data.orgReference` when Conta list omits it. */
   org_reference: string | null
   jobs: Array<ContaInvoiceLinkJob>
+}
+
+/** Normalize Conta / Grid Our-ref strings (`orgReference` / Vår ref). */
+export function asContaOurRef(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
 }
 
 /** Keys used to match a Conta list hit against `job_invoices.conta_invoice_id`. */
@@ -67,12 +80,6 @@ function findLinkForHit(
   return null
 }
 
-function asOrgReference(value: string | null | undefined): string | null {
-  if (typeof value !== 'string') return null
-  const trimmed = value.trim()
-  return trimmed === '' ? null : trimmed
-}
-
 export function joinContaInvoicesWithLinks(
   hits: Array<ContaInvoiceListHit>,
   links: Array<GridContaInvoiceLink>,
@@ -97,7 +104,7 @@ export function joinContaInvoicesWithLinks(
       customer_name: hit.customerName ?? null,
       customer_id: hit.customerId ?? null,
       org_reference:
-        asOrgReference(hit.orgReference) ?? link?.org_reference ?? null,
+        asContaOurRef(hit.orgReference) ?? link?.org_reference ?? null,
       sum_net: typeof hit.sumNet === 'number' ? hit.sumNet : null,
       sum_total: typeof hit.sumTotal === 'number' ? hit.sumTotal : null,
       sum_remaining:
@@ -108,6 +115,25 @@ export function joinContaInvoicesWithLinks(
       grid_invoice_id: link?.id ?? null,
       grid_invoice_status: link?.status ?? null,
     }
+  })
+}
+
+/**
+ * Fill empty Our-ref cells from Conta full invoice GETs.
+ * Conta list/search omits `orgReference` (PDF “Vår ref”); only GET by id returns it.
+ */
+export function applyContaOurRefEnrichment(
+  rows: Array<ContaInvoiceReportRow>,
+  ourRefByContaId: Map<string, string | null>,
+): Array<ContaInvoiceReportRow> {
+  if (ourRefByContaId.size === 0) return rows
+  return rows.map((row) => {
+    if (row.org_reference || !row.conta_invoice_id) return row
+    const enriched = asContaOurRef(
+      ourRefByContaId.get(row.conta_invoice_id) ?? null,
+    )
+    if (!enriched) return row
+    return { ...row, org_reference: enriched }
   })
 }
 
