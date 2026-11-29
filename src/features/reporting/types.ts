@@ -116,8 +116,9 @@ export type ContaInvoiceReportRow = {
   customer_name: string | null
   customer_id: number | null
   /**
-   * Conta `orgReference` — “Our ref” / org sender ref on the PDF
-   * (same field as Invoice preview & Money Conta panel).
+   * Conta `orgReference` — PDF “Vår ref” (sender contact / Our ref).
+   * Not `customerReference` (PDF “Deres/Din ref”).
+   * Same field as Invoice preview & Money Conta “Org / sender ref”.
    */
   org_reference: string | null
   sum_net: number | null

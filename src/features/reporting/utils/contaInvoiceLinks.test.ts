@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyContaOurRefEnrichment,
+  asContaOurRef,
   buildContaInvoiceLinkIndex,
   contaInvoiceMatchKeys,
   joinContaInvoicesWithLinks,
@@ -78,7 +80,7 @@ describe('joinContaInvoicesWithLinks', () => {
     expect(rows[0]?.grid_invoice_status).toBe('paid')
   })
 
-  it('prefers Conta orgReference, then Grid invoice_data org ref', () => {
+  it('prefers Conta orgReference (Vår ref), then Grid invoice_data org ref', () => {
     const fromConta = joinContaInvoicesWithLinks(
       [{ id: 1, invoiceNo: 10, orgReference: 'From Conta' }],
       [
@@ -108,6 +110,62 @@ describe('joinContaInvoicesWithLinks', () => {
       ],
     )
     expect(fromGrid[0]?.org_reference).toBe('From Grid')
+  })
+
+  it('does not treat customerReference as Our ref', () => {
+    const rows = joinContaInvoicesWithLinks(
+      [
+        {
+          id: 1,
+          invoiceNo: 1826,
+          customerReference: 'Customer PO',
+          orgReference: undefined,
+        },
+      ],
+      [],
+    )
+    expect(rows[0]?.org_reference).toBeNull()
+  })
+})
+
+describe('asContaOurRef', () => {
+  it('trims and drops empty strings', () => {
+    expect(asContaOurRef('  Martin Kornelius Fuglestad  ')).toBe(
+      'Martin Kornelius Fuglestad',
+    )
+    expect(asContaOurRef('')).toBeNull()
+    expect(asContaOurRef(null)).toBeNull()
+  })
+})
+
+describe('applyContaOurRefEnrichment', () => {
+  it('fills empty Our ref from Conta full-invoice map', () => {
+    const joined = joinContaInvoicesWithLinks(
+      [{ id: 99, invoiceNo: 1826, customerName: 'Acme' }],
+      [],
+    )
+    expect(joined[0]?.org_reference).toBeNull()
+
+    const enriched = applyContaOurRefEnrichment(
+      joined,
+      new Map([['99', 'Martin Kornelius Fuglestad']]),
+    )
+    expect(enriched[0]?.org_reference).toBe('Martin Kornelius Fuglestad')
+  })
+
+  it('keeps existing Our ref and ignores blank enrichments', () => {
+    const joined = joinContaInvoicesWithLinks(
+      [{ id: 1, invoiceNo: 10, orgReference: 'Already set' }],
+      [],
+    )
+    const enriched = applyContaOurRefEnrichment(
+      joined,
+      new Map([
+        ['1', 'Should not replace'],
+        ['2', '  '],
+      ]),
+    )
+    expect(enriched[0]?.org_reference).toBe('Already set')
   })
 })
 

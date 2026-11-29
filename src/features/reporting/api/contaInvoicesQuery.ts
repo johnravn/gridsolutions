@@ -3,6 +3,8 @@ import { contaClient } from '@shared/api/conta/client'
 import { supabase } from '@shared/api/supabase'
 import { requireCompanyId } from '../utils/requireCompanyId'
 import {
+  applyContaOurRefEnrichment,
+  asContaOurRef,
   joinContaInvoicesWithLinks,
   summarizeContaInvoiceRows,
 } from '../utils/contaInvoiceLinks'
@@ -10,10 +12,16 @@ import type {
   ContaInvoiceListHit,
   GridContaInvoiceLink,
 } from '../utils/contaInvoiceLinks'
-import type { ContaInvoiceLinkJob, ContaInvoiceReportResult } from '../types'
+import type {
+  ContaInvoiceLinkJob,
+  ContaInvoiceReportResult,
+  ContaInvoiceReportRow,
+} from '../types'
 
 const CONTA_PAGE_HITS = 100
 const CONTA_MAX_PAGES = 50
+/** Conta list omits orgReference; enrich missing Our refs via GET by id. */
+const CONTA_OUR_REF_CONCURRENCY = 8
 
 type ContaSearchResponse = {
   hits?: Array<ContaInvoiceListHit>
@@ -44,10 +52,66 @@ function orgReferenceFromInvoiceData(
   invoiceData: Record<string, unknown> | null | undefined,
 ): string | null {
   if (!invoiceData || typeof invoiceData !== 'object') return null
-  const raw = invoiceData.orgReference
-  if (typeof raw !== 'string') return null
-  const trimmed = raw.trim()
-  return trimmed === '' ? null : trimmed
+  return asContaOurRef(
+    typeof invoiceData.orgReference === 'string'
+      ? invoiceData.orgReference
+      : null,
+  )
+}
+
+async function mapConcurrent<T, TResult>(
+  items: Array<T>,
+  concurrency: number,
+  fn: (item: T) => Promise<TResult>,
+): Promise<Array<TResult>> {
+  if (items.length === 0) return []
+  const results: Array<TResult> = new Array(items.length)
+  let nextIndex = 0
+  const workerCount = Math.min(concurrency, items.length)
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex
+        nextIndex += 1
+        results[index] = await fn(items[index])
+      }
+    }),
+  )
+  return results
+}
+
+/**
+ * Conta search/list does not include `orgReference` (PDF “Vår ref”).
+ * Fetch full invoices for rows still missing Our ref after list + Grid fallback.
+ */
+async function fetchMissingContaOurRefs({
+  organizationId,
+  rows,
+}: {
+  organizationId: string
+  rows: Array<ContaInvoiceReportRow>
+}): Promise<Map<string, string | null>> {
+  const ids = [
+    ...new Set(
+      rows
+        .filter((row) => !row.org_reference && row.conta_invoice_id)
+        .map((row) => row.conta_invoice_id as string),
+    ),
+  ]
+  const byId = new Map<string, string | null>()
+  if (ids.length === 0) return byId
+
+  await mapConcurrent(ids, CONTA_OUR_REF_CONCURRENCY, async (contaId) => {
+    try {
+      const full = (await contaClient.get(
+        `/invoice/organizations/${organizationId}/invoices/${encodeURIComponent(contaId)}`,
+      )) as { orgReference?: string | null }
+      byId.set(contaId, asContaOurRef(full?.orgReference ?? null))
+    } catch {
+      byId.set(contaId, null)
+    }
+  })
+  return byId
 }
 
 function asJobMeta(
@@ -173,7 +237,12 @@ export function reportContaInvoicesQuery({
         fetchGridContaInvoiceLinks(organizationId),
       ])
 
-      const rows = joinContaInvoicesWithLinks(hits, links)
+      const joined = joinContaInvoicesWithLinks(hits, links)
+      const ourRefByContaId = await fetchMissingContaOurRefs({
+        organizationId,
+        rows: joined,
+      })
+      const rows = applyContaOurRefEnrichment(joined, ourRefByContaId)
       return {
         organization_id: organizationId,
         rows,
