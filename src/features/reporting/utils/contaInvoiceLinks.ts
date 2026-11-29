@@ -12,6 +12,8 @@ export type ContaInvoiceListHit = {
   invoiceDueDate?: string | null
   customerName?: string | null
   customerId?: number
+  /** Conta organization / sender reference (“Our ref” in Grid). */
+  orgReference?: string | null
   sumNet?: number
   sumTotal?: number
   sumRemaining?: number
@@ -23,6 +25,8 @@ export type GridContaInvoiceLink = {
   job_id: string
   conta_invoice_id: string | null
   status: string
+  /** From `job_invoices.invoice_data.orgReference` when Conta list omits it. */
+  org_reference: string | null
   jobs: Array<ContaInvoiceLinkJob>
 }
 
@@ -63,6 +67,12 @@ function findLinkForHit(
   return null
 }
 
+function asOrgReference(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
+}
+
 export function joinContaInvoicesWithLinks(
   hits: Array<ContaInvoiceListHit>,
   links: Array<GridContaInvoiceLink>,
@@ -86,6 +96,8 @@ export function joinContaInvoicesWithLinks(
       due_date: hit.invoiceDueDate ?? null,
       customer_name: hit.customerName ?? null,
       customer_id: hit.customerId ?? null,
+      org_reference:
+        asOrgReference(hit.orgReference) ?? link?.org_reference ?? null,
       sum_net: typeof hit.sumNet === 'number' ? hit.sumNet : null,
       sum_total: typeof hit.sumTotal === 'number' ? hit.sumTotal : null,
       sum_remaining:

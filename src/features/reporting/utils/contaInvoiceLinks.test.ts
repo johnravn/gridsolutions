@@ -29,6 +29,7 @@ describe('joinContaInvoicesWithLinks', () => {
           customerName: 'Acme',
           invoiceDate: '2026-01-15',
           sumTotal: 1000,
+          orgReference: 'Job #000100 · Ada',
         },
       ],
       [],
@@ -37,6 +38,7 @@ describe('joinContaInvoicesWithLinks', () => {
     expect(rows[0]?.linked).toBe(false)
     expect(rows[0]?.linked_jobs).toEqual([])
     expect(rows[0]?.invoice_number).toBe('100')
+    expect(rows[0]?.org_reference).toBe('Job #000100 · Ada')
   })
 
   it('matches Conta invoiceNo to job_invoices.conta_invoice_id', () => {
@@ -48,6 +50,7 @@ describe('joinContaInvoicesWithLinks', () => {
           job_id: 'job-1',
           conta_invoice_id: '2002',
           status: 'created',
+          org_reference: null,
           jobs: [{ id: 'job-1', title: 'Shoot', jobnr: 42 }],
         },
       ],
@@ -66,12 +69,45 @@ describe('joinContaInvoicesWithLinks', () => {
           job_id: 'job-2',
           conta_invoice_id: '55',
           status: 'paid',
+          org_reference: null,
           jobs: [{ id: 'job-2', title: 'Other', jobnr: null }],
         },
       ],
     )
     expect(rows[0]?.linked).toBe(true)
     expect(rows[0]?.grid_invoice_status).toBe('paid')
+  })
+
+  it('prefers Conta orgReference, then Grid invoice_data org ref', () => {
+    const fromConta = joinContaInvoicesWithLinks(
+      [{ id: 1, invoiceNo: 10, orgReference: 'From Conta' }],
+      [
+        {
+          id: 'inv',
+          job_id: 'job',
+          conta_invoice_id: '10',
+          status: 'created',
+          org_reference: 'From Grid',
+          jobs: [{ id: 'job', title: 'T', jobnr: 1 }],
+        },
+      ],
+    )
+    expect(fromConta[0]?.org_reference).toBe('From Conta')
+
+    const fromGrid = joinContaInvoicesWithLinks(
+      [{ id: 1, invoiceNo: 10 }],
+      [
+        {
+          id: 'inv',
+          job_id: 'job',
+          conta_invoice_id: '10',
+          status: 'created',
+          org_reference: 'From Grid',
+          jobs: [{ id: 'job', title: 'T', jobnr: 1 }],
+        },
+      ],
+    )
+    expect(fromGrid[0]?.org_reference).toBe('From Grid')
   })
 })
 
@@ -87,6 +123,7 @@ describe('summarizeContaInvoiceRows', () => {
         due_date: null,
         customer_name: null,
         customer_id: null,
+        org_reference: null,
         sum_net: null,
         sum_total: 100,
         sum_remaining: null,
@@ -105,6 +142,7 @@ describe('summarizeContaInvoiceRows', () => {
         due_date: null,
         customer_name: null,
         customer_id: null,
+        org_reference: 'Job #1',
         sum_net: null,
         sum_total: 250,
         sum_remaining: null,
@@ -134,6 +172,7 @@ describe('buildContaInvoiceLinkIndex', () => {
         job_id: 'a',
         conta_invoice_id: '10',
         status: 'created',
+        org_reference: null,
         jobs: [],
       },
       {
@@ -141,6 +180,7 @@ describe('buildContaInvoiceLinkIndex', () => {
         job_id: 'b',
         conta_invoice_id: '10',
         status: 'paid',
+        org_reference: null,
         jobs: [],
       },
     ])

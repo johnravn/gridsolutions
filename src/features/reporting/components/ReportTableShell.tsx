@@ -8,15 +8,22 @@ export const REPORT_TABLE_HEIGHT =
 export function ReportTableShell({
   children,
   header,
+  fillAvailable = false,
 }: {
   children: React.ReactNode
   header?: React.ReactNode
+  /**
+   * Grow to fill a flex parent (inner scroll) instead of the capped
+   * REPORT_TABLE_HEIGHT. Used by Conta invoices so the list uses the tab.
+   */
+  fillAvailable?: boolean
 }) {
   return (
     <Card
       size="3"
       style={{
-        height: REPORT_TABLE_HEIGHT,
+        height: fillAvailable ? undefined : REPORT_TABLE_HEIGHT,
+        flex: fillAvailable ? '1 1 auto' : undefined,
         display: 'flex',
         flexDirection: 'column',
         minHeight: 280,

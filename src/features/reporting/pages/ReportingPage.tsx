@@ -238,15 +238,39 @@ export default function ReportingPage() {
   const contaInvoicesLoading =
     expansionQuery.isLoading || (!!contaOrgId && contaInvoicesQuery.isLoading)
 
+  const fillContaTab = segment === 'conta-invoices'
+
   return (
-    <Box p="4" style={{ minWidth: 0 }}>
-      <Flex direction="column" gap="4" style={{ minWidth: 0 }}>
+    <Box
+      p="4"
+      style={{
+        minWidth: 0,
+        ...(fillContaTab
+          ? {
+              height: '100%',
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxSizing: 'border-box',
+            }
+          : {}),
+      }}
+    >
+      <Flex
+        direction="column"
+        gap="4"
+        style={{
+          minWidth: 0,
+          ...(fillContaTab ? { flex: 1, minHeight: 0 } : {}),
+        }}
+      >
         <Flex
           justify="between"
           align="center"
           wrap="wrap"
           gap="3"
-          style={{ minWidth: 0 }}
+          style={{ minWidth: 0, flexShrink: 0 }}
         >
           <ReportingBasisNotice />
           <Flex align="center" gap="2" wrap="wrap" justify="end">
@@ -266,7 +290,9 @@ export default function ReportingPage() {
           </Flex>
         </Flex>
 
-        <SegmentTabs value={segment} onChange={setSegment} />
+        <Box style={{ flexShrink: 0 }}>
+          <SegmentTabs value={segment} onChange={setSegment} />
+        </Box>
 
         {segment === 'jobs' && (
           <>
@@ -675,7 +701,7 @@ export default function ReportingPage() {
         )}
 
         {segment === 'conta-invoices' && (
-          <>
+          <Flex direction="column" gap="3" style={{ flex: 1, minHeight: 0 }}>
             {expansionQuery.isError ? (
               <ReportError
                 message={
@@ -708,7 +734,13 @@ export default function ReportingPage() {
               />
             ) : (
               <>
-                <Flex justify="between" align="center" wrap="wrap" gap="2">
+                <Flex
+                  justify="between"
+                  align="center"
+                  wrap="wrap"
+                  gap="2"
+                  style={{ flexShrink: 0 }}
+                >
                   {!contaInvoicesLoading && contaInvoiceSummary ? (
                     <SummaryKpis
                       items={[
@@ -743,6 +775,7 @@ export default function ReportingPage() {
                     headers={[
                       'Invoice #',
                       'Customer',
+                      'Our ref',
                       'Date',
                       'Due',
                       'Status',
@@ -754,6 +787,7 @@ export default function ReportingPage() {
                     rows={contaInvoiceRows.map((r) => [
                       r.invoice_number,
                       r.customer_name,
+                      r.org_reference,
                       r.invoice_date,
                       r.due_date,
                       r.status,
@@ -789,7 +823,7 @@ export default function ReportingPage() {
                 ) : null}
               </>
             )}
-          </>
+          </Flex>
         )}
       </Flex>
     </Box>
