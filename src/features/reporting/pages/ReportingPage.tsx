@@ -4,13 +4,16 @@ import { Box, Card, Flex, SegmentedControl, Text } from '@radix-ui/themes'
 import ChartSkeleton from '@shared/ui/components/ChartSkeleton'
 import PageSkeleton from '@shared/ui/components/PageSkeleton'
 import { useCompany } from '@shared/companies/CompanyProvider'
+import { companyExpansionQuery } from '@features/company/api/queries'
 import {
   reportInvoicePipelineQuery,
   reportJobProfitabilityQuery,
   reportMonthlyTrendQuery,
   reportUtilizationQuery,
 } from '../api/queries'
+import { reportContaInvoicesQuery } from '../api/contaInvoicesQuery'
 import { aggregateCustomerProfitabilityFromJobs } from '../utils/customers'
+import { ContaInvoicesSection } from '../components/ContaInvoicesSection'
 import { CustomerProfitabilityTable } from '../components/CustomerProfitabilityTable'
 import { DateRangeControl } from '../components/DateRangeControl'
 import { ExportCsvButton } from '../components/ExportCsvButton'
@@ -36,7 +39,7 @@ import { SegmentTabs } from '../components/SegmentTabs'
 import { SummaryKpis } from '../components/SummaryKpis'
 import { UtilizationTable } from '../components/UtilizationTable'
 import { dateRangeFromMonthYears } from '../utils/dates'
-import { formatHours, formatPercent } from '../utils/format'
+import { formatCurrency, formatHours, formatPercent } from '../utils/format'
 import { financialKpis } from '../utils/kpis'
 import { MARGIN_THRESHOLDS, filterLowMarginJobs } from '../utils/margin'
 import {
@@ -126,10 +129,39 @@ export default function ReportingPage() {
     enabled: !!companyId && segment === 'invoice',
   })
 
+  const expansionQuery = useQuery({
+    ...(companyId
+      ? companyExpansionQuery({ companyId })
+      : {
+          queryKey: ['company', 'none', 'expansion'] as const,
+          queryFn: () => Promise.resolve(null),
+        }),
+    enabled: !!companyId && segment === 'conta-invoices',
+  })
+
+  const contaOrgId =
+    expansionQuery.data?.accounting_software === 'conta' &&
+    expansionQuery.data.accounting_organization_id &&
+    expansionQuery.data.accounting_api_key_active !== false
+      ? expansionQuery.data.accounting_organization_id
+      : null
+
+  const contaInvoicesQuery = useQuery({
+    ...reportContaInvoicesQuery({
+      companyId: companyId ?? '',
+      organizationId: contaOrgId ?? '',
+      fromDate,
+      toDate,
+    }),
+    enabled: !!companyId && !!contaOrgId && segment === 'conta-invoices',
+  })
+
   const jobRows = React.useMemo(() => jobsQuery.data ?? [], [jobsQuery.data])
   const utilizationRows = utilizationQuery.data ?? []
   const monthlyRows = monthlyQuery.data ?? []
   const invoiceData = invoiceQuery.data
+  const contaInvoiceRows = contaInvoicesQuery.data?.rows ?? []
+  const contaInvoiceSummary = contaInvoicesQuery.data?.summary
 
   /** KPIs / charts use verified Money only; tables keep all jobs. */
   const verifiedJobRows = React.useMemo(
@@ -203,6 +235,8 @@ export default function ReportingPage() {
   const utilizationLoading = utilizationQuery.isLoading
   const monthlyLoading = monthlyQuery.isLoading
   const invoiceLoading = invoiceQuery.isLoading
+  const contaInvoicesLoading =
+    expansionQuery.isLoading || (!!contaOrgId && contaInvoicesQuery.isLoading)
 
   return (
     <Box p="4" style={{ minWidth: 0 }}>
@@ -635,6 +669,124 @@ export default function ReportingPage() {
                   jobs={invoiceData?.jobs ?? []}
                   loading={invoiceLoading}
                 />
+              </>
+            )}
+          </>
+        )}
+
+        {segment === 'conta-invoices' && (
+          <>
+            {expansionQuery.isError ? (
+              <ReportError
+                message={
+                  expansionQuery.error instanceof Error
+                    ? expansionQuery.error.message
+                    : undefined
+                }
+                onRetry={() => void expansionQuery.refetch()}
+              />
+            ) : !contaOrgId && !expansionQuery.isLoading ? (
+              <Card size="3">
+                <Flex direction="column" gap="2" p="2">
+                  <Text size="3" weight="medium">
+                    Conta is not connected
+                  </Text>
+                  <Text size="2" color="gray">
+                    Connect Conta in Company settings to list Conta sales
+                    invoices and link them to jobs.
+                  </Text>
+                </Flex>
+              </Card>
+            ) : contaInvoicesQuery.isError ? (
+              <ReportError
+                message={
+                  contaInvoicesQuery.error instanceof Error
+                    ? contaInvoicesQuery.error.message
+                    : undefined
+                }
+                onRetry={() => void contaInvoicesQuery.refetch()}
+              />
+            ) : (
+              <>
+                <Flex justify="between" align="center" wrap="wrap" gap="2">
+                  {!contaInvoicesLoading && contaInvoiceSummary ? (
+                    <SummaryKpis
+                      items={[
+                        {
+                          label: 'Conta invoices',
+                          value: String(contaInvoiceSummary.total_count),
+                          hint: formatCurrency(
+                            contaInvoiceSummary.total_amount,
+                          ),
+                        },
+                        {
+                          label: 'No job connected',
+                          value: String(contaInvoiceSummary.unlinked_count),
+                          hint: formatCurrency(
+                            contaInvoiceSummary.unlinked_amount,
+                          ),
+                        },
+                        {
+                          label: 'Connected',
+                          value: String(contaInvoiceSummary.linked_count),
+                          hint: formatCurrency(
+                            contaInvoiceSummary.linked_amount,
+                          ),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <Box />
+                  )}
+                  <ExportCsvButton
+                    filename={`conta-invoices-${fromDate}-${toDate}.csv`}
+                    headers={[
+                      'Invoice #',
+                      'Customer',
+                      'Date',
+                      'Due',
+                      'Status',
+                      'Total',
+                      'Currency',
+                      'Linked',
+                      'Jobs',
+                    ]}
+                    rows={contaInvoiceRows.map((r) => [
+                      r.invoice_number,
+                      r.customer_name,
+                      r.invoice_date,
+                      r.due_date,
+                      r.status,
+                      r.sum_total,
+                      r.currency,
+                      r.linked ? 'yes' : 'no',
+                      r.linked_jobs
+                        .map((j) =>
+                          j.jobnr != null ? `#${j.jobnr} ${j.title}` : j.title,
+                        )
+                        .join('; '),
+                    ])}
+                    disabled={contaInvoicesLoading}
+                  />
+                </Flex>
+                {contaOrgId ? (
+                  <ContaInvoicesSection
+                    companyId={companyId}
+                    organizationId={contaOrgId}
+                    rows={contaInvoiceRows}
+                    summary={
+                      contaInvoiceSummary ?? {
+                        total_count: 0,
+                        linked_count: 0,
+                        unlinked_count: 0,
+                        total_amount: 0,
+                        linked_amount: 0,
+                        unlinked_amount: 0,
+                      }
+                    }
+                    loading={contaInvoicesLoading}
+                  />
+                ) : null}
               </>
             )}
           </>

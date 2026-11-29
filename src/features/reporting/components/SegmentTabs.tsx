@@ -9,6 +9,7 @@ const SEGMENTS: Array<{ value: ReportSegment; label: string }> = [
   { value: 'low-margin', label: 'Low margin' },
   { value: 'monthly', label: 'Monthly P&L' },
   { value: 'invoice', label: 'Invoice pipeline' },
+  { value: 'conta-invoices', label: 'Conta invoices' },
 ]
 
 export function SegmentTabs({
