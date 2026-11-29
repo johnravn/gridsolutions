@@ -32,11 +32,22 @@ type JobInvoiceRow = {
   job_id: string
   conta_invoice_id: string | null
   status: string
+  invoice_data: Record<string, unknown> | null
   primary_job: JobMetaJoin | Array<JobMetaJoin> | null
   job_invoice_jobs: Array<{
     job_id: string
     job: JobMetaJoin | Array<JobMetaJoin> | null
   }> | null
+}
+
+function orgReferenceFromInvoiceData(
+  invoiceData: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!invoiceData || typeof invoiceData !== 'object') return null
+  const raw = invoiceData.orgReference
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  return trimmed === '' ? null : trimmed
 }
 
 function asJobMeta(
@@ -111,6 +122,7 @@ async function fetchGridContaInvoiceLinks(
       job_id,
       conta_invoice_id,
       status,
+      invoice_data,
       primary_job:job_id ( id, title, jobnr ),
       job_invoice_jobs ( job_id, job:job_id ( id, title, jobnr ) )
     `,
@@ -125,6 +137,7 @@ async function fetchGridContaInvoiceLinks(
     job_id: row.job_id,
     conta_invoice_id: row.conta_invoice_id,
     status: row.status,
+    org_reference: orgReferenceFromInvoiceData(row.invoice_data),
     jobs: jobsFromInvoiceRow(row),
   }))
 }

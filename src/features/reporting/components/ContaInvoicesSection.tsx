@@ -21,6 +21,7 @@ import type {
 type SortKey =
   | 'invoice_number'
   | 'customer_name'
+  | 'org_reference'
   | 'invoice_date'
   | 'sum_total'
   | 'linked'
@@ -28,13 +29,14 @@ type SortKey =
 const COLUMNS: Array<IndexColumn<SortKey>> = [
   { id: 'invoice_number', header: 'Invoice #', sortable: true },
   { id: 'customer_name', header: 'Customer', sortable: true },
+  { id: 'org_reference', header: 'Our ref', sortable: true },
   { id: 'invoice_date', header: 'Date', sortable: true },
   { id: 'sum_total', header: 'Total', sortable: true, align: 'end' },
   { id: 'linked', header: 'Job link', sortable: true },
 ]
 
 const GRID =
-  'minmax(88px, 0.7fr) minmax(140px, 1.5fr) minmax(90px, 0.9fr) minmax(90px, 0.9fr) minmax(140px, 1.4fr)'
+  'minmax(88px, 0.7fr) minmax(140px, 1.4fr) minmax(120px, 1.2fr) minmax(90px, 0.8fr) minmax(90px, 0.8fr) minmax(140px, 1.3fr)'
 
 const FILTERS: Array<{
   value: ContaInvoiceLinkFilter
@@ -119,8 +121,8 @@ export function ContaInvoicesSection({
   })
 
   return (
-    <>
-      <Flex gap="3" wrap="wrap">
+    <Flex direction="column" gap="3" style={{ flex: 1, minHeight: 0 }}>
+      <Flex gap="3" wrap="wrap" style={{ flexShrink: 0 }}>
         {loading
           ? FILTERS.map((f) => (
               <Card
@@ -172,7 +174,7 @@ export function ContaInvoicesSection({
             })}
       </Flex>
 
-      <ReportTableShell>
+      <ReportTableShell fillAvailable>
         <VirtualIndexTable
           rows={sorted}
           columns={COLUMNS}
@@ -198,6 +200,12 @@ export function ContaInvoicesSection({
                 return (
                   <Text size="2" truncate>
                     {row.customer_name ?? '—'}
+                  </Text>
+                )
+              case 'org_reference':
+                return (
+                  <Text size="2" color="gray" truncate>
+                    {row.org_reference ?? '—'}
                   </Text>
                 )
               case 'invoice_date':
@@ -291,6 +299,6 @@ export function ContaInvoicesSection({
         organizationId={organizationId}
         invoice={connectRow}
       />
-    </>
+    </Flex>
   )
 }

@@ -115,6 +115,11 @@ export type ContaInvoiceReportRow = {
   due_date: string | null
   customer_name: string | null
   customer_id: number | null
+  /**
+   * Conta `orgReference` — “Our ref” / org sender ref on the PDF
+   * (same field as Invoice preview & Money Conta panel).
+   */
+  org_reference: string | null
   sum_net: number | null
   sum_total: number | null
   sum_remaining: number | null
