@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildContaInvoiceLinkIndex,
+  contaInvoiceMatchKeys,
+  joinContaInvoicesWithLinks,
+  summarizeContaInvoiceRows,
+} from './contaInvoiceLinks'
+
+describe('contaInvoiceMatchKeys', () => {
+  it('includes invoiceNo and id as strings', () => {
+    expect(contaInvoiceMatchKeys({ id: 88, invoiceNo: 10042 })).toEqual([
+      '10042',
+      '88',
+    ])
+  })
+
+  it('skips empty values', () => {
+    expect(contaInvoiceMatchKeys({})).toEqual([])
+  })
+})
+
+describe('joinContaInvoicesWithLinks', () => {
+  it('marks hits without a Grid row as unlinked', () => {
+    const rows = joinContaInvoicesWithLinks(
+      [
+        {
+          id: 1,
+          invoiceNo: 100,
+          customerName: 'Acme',
+          invoiceDate: '2026-01-15',
+          sumTotal: 1000,
+        },
+      ],
+      [],
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.linked).toBe(false)
+    expect(rows[0]?.linked_jobs).toEqual([])
+    expect(rows[0]?.invoice_number).toBe('100')
+  })
+
+  it('matches Conta invoiceNo to job_invoices.conta_invoice_id', () => {
+    const rows = joinContaInvoicesWithLinks(
+      [{ id: 9, invoiceNo: 2002, sumTotal: 500, customerName: 'Beta' }],
+      [
+        {
+          id: 'inv-1',
+          job_id: 'job-1',
+          conta_invoice_id: '2002',
+          status: 'created',
+          jobs: [{ id: 'job-1', title: 'Shoot', jobnr: 42 }],
+        },
+      ],
+    )
+    expect(rows[0]?.linked).toBe(true)
+    expect(rows[0]?.grid_invoice_id).toBe('inv-1')
+    expect(rows[0]?.linked_jobs[0]?.jobnr).toBe(42)
+  })
+
+  it('falls back to Conta id when conta_invoice_id stored that way', () => {
+    const rows = joinContaInvoicesWithLinks(
+      [{ id: 55, invoiceNo: 3003 }],
+      [
+        {
+          id: 'inv-2',
+          job_id: 'job-2',
+          conta_invoice_id: '55',
+          status: 'paid',
+          jobs: [{ id: 'job-2', title: 'Other', jobnr: null }],
+        },
+      ],
+    )
+    expect(rows[0]?.linked).toBe(true)
+    expect(rows[0]?.grid_invoice_status).toBe('paid')
+  })
+})
+
+describe('summarizeContaInvoiceRows', () => {
+  it('counts linked vs unlinked and sums totals', () => {
+    const summary = summarizeContaInvoiceRows([
+      {
+        row_id: 'a',
+        conta_invoice_id: '1',
+        invoice_number: '1',
+        status: null,
+        invoice_date: null,
+        due_date: null,
+        customer_name: null,
+        customer_id: null,
+        sum_net: null,
+        sum_total: 100,
+        sum_remaining: null,
+        currency: 'NOK',
+        linked: false,
+        linked_jobs: [],
+        grid_invoice_id: null,
+        grid_invoice_status: null,
+      },
+      {
+        row_id: 'b',
+        conta_invoice_id: '2',
+        invoice_number: '2',
+        status: null,
+        invoice_date: null,
+        due_date: null,
+        customer_name: null,
+        customer_id: null,
+        sum_net: null,
+        sum_total: 250,
+        sum_remaining: null,
+        currency: 'NOK',
+        linked: true,
+        linked_jobs: [{ id: 'j', title: 'T', jobnr: 1 }],
+        grid_invoice_id: 'g',
+        grid_invoice_status: 'created',
+      },
+    ])
+    expect(summary).toEqual({
+      total_count: 2,
+      linked_count: 1,
+      unlinked_count: 1,
+      total_amount: 350,
+      linked_amount: 250,
+      unlinked_amount: 100,
+    })
+  })
+})
+
+describe('buildContaInvoiceLinkIndex', () => {
+  it('keeps the first row when duplicates share a Conta number', () => {
+    const index = buildContaInvoiceLinkIndex([
+      {
+        id: 'first',
+        job_id: 'a',
+        conta_invoice_id: '10',
+        status: 'created',
+        jobs: [],
+      },
+      {
+        id: 'second',
+        job_id: 'b',
+        conta_invoice_id: '10',
+        status: 'paid',
+        jobs: [],
+      },
+    ])
+    expect(index.get('10')?.id).toBe('first')
+  })
+})

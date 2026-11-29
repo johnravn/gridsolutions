@@ -98,6 +98,50 @@ export type InvoicePipelineResult = {
   jobs: Array<InvoicePipelineJobRow>
 }
 
+export type ContaInvoiceLinkJob = {
+  id: string
+  title: string
+  jobnr: number | null
+}
+
+export type ContaInvoiceReportRow = {
+  /** Stable row key for virtual tables (Conta id + invoice number). */
+  row_id: string
+  /** Conta internal invoice id when present (for deep links). */
+  conta_invoice_id: string | null
+  invoice_number: string
+  status: string | null
+  invoice_date: string | null
+  due_date: string | null
+  customer_name: string | null
+  customer_id: number | null
+  sum_net: number | null
+  sum_total: number | null
+  sum_remaining: number | null
+  currency: string
+  linked: boolean
+  linked_jobs: Array<ContaInvoiceLinkJob>
+  grid_invoice_id: string | null
+  grid_invoice_status: string | null
+}
+
+export type ContaInvoiceReportSummary = {
+  total_count: number
+  linked_count: number
+  unlinked_count: number
+  total_amount: number
+  linked_amount: number
+  unlinked_amount: number
+}
+
+export type ContaInvoiceReportResult = {
+  organization_id: string
+  rows: Array<ContaInvoiceReportRow>
+  summary: ContaInvoiceReportSummary
+}
+
+export type ContaInvoiceLinkFilter = 'all' | 'unlinked' | 'linked'
+
 export type ReportSegment =
   | 'jobs'
   | 'customers'
@@ -105,6 +149,7 @@ export type ReportSegment =
   | 'low-margin'
   | 'monthly'
   | 'invoice'
+  | 'conta-invoices'
 
 export type MarginThreshold = 0 | 10 | 15 | 25
 
