@@ -195,6 +195,29 @@ export function getEndFallback(startAt: string) {
   return end.toISOString()
 }
 
+/**
+ * Prefill logging When fields from a booking/job schedule.
+ * Returns null when there is no booking start — callers keep today's defaults.
+ */
+export function resolveBookingScheduleTimes({
+  startAt,
+  endAt,
+}: {
+  startAt: string | null | undefined
+  endAt: string | null | undefined
+}): { startAt: string; endAt: string } | null {
+  if (!startAt) return null
+  const start = new Date(startAt)
+  if (Number.isNaN(start.getTime())) return null
+  if (endAt) {
+    const end = new Date(endAt)
+    if (!Number.isNaN(end.getTime()) && end.getTime() > start.getTime()) {
+      return { startAt, endAt }
+    }
+  }
+  return { startAt, endAt: getEndFallback(startAt) }
+}
+
 export function buildLockedMonthSet(
   periods: Array<{ period_start: string; is_locked: boolean }>,
 ): Set<string> {

@@ -54,6 +54,7 @@ import {
   formatJobOption,
   loggingSearchTerm,
 } from '../lib/jobPicker'
+import { prefillLoggingWhenFromBooking } from '../lib/loggingBookingPrefill'
 import {
   formatHoursBetween,
   formatHoursInput,
@@ -293,15 +294,23 @@ export default function LoggingPage() {
       start_at: string | null
       end_at: string | null
     }) => {
-      // Keep the user's when-fields; attaching a job should not replace the
-      // entry window with the job's full schedule (often multi-day).
       setSelectedJobId(job.id)
       setTitle(job.title || '')
       setJobNumber(job.jobnr != null ? String(job.jobnr) : '')
       setJobSearchOpen(false)
       setJobSearch('')
+      // Prefill When from the booking/job schedule; user can still edit.
+      // No schedule → leave today's defaults (getDefaultTimes / current form).
+      const prefill = prefillLoggingWhenFromBooking({
+        booking: job,
+        timeMode,
+      })
+      if (!prefill) return
+      setStartAt(prefill.startAt)
+      setEndAt(prefill.endAt)
+      setHoursInput(prefill.hoursInput)
     },
-    [],
+    [timeMode],
   )
 
   const createEntry = useMutation({
