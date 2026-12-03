@@ -1,7 +1,8 @@
 /**
- * Offer equipment/crew/transport lines reference time_periods with
- * ON DELETE RESTRICT. Booking sync may wipe unused periods, but must
- * keep any period still pointed at by an offer line.
+ * Offer equipment/crew/transport lines reference time_periods
+ * (ON DELETE SET NULL). Booking sync may wipe unused periods, but must
+ * keep any period still pointed at by an offer line so sync does not
+ * silently detach commercial offer windows.
  */
 export function timePeriodIdsSafeToDelete(
   candidateIds: Array<string>,

@@ -22,6 +22,7 @@ import {
   isInvalidTimeRange,
 } from '@shared/ui/components/pickers'
 import { useToast } from '@shared/ui/toast/ToastProvider'
+import { clearOfferTimePeriodRefs } from '@features/jobs/api/clearOfferTimePeriodRefs'
 import {
   DEFAULT_EQUIPMENT_PERIOD_TITLE,
   ensureDefaultEquipmentPeriod,
@@ -183,20 +184,7 @@ export default function ManageTimePeriodsDialog({
     mutationFn: async (period: TimePeriodLite) => {
       if (!companyId) throw new Error('No companyId')
 
-      await Promise.all([
-        supabase
-          .from('offer_equipment_items')
-          .update({ time_period_id: null })
-          .eq('time_period_id', period.id),
-        supabase
-          .from('offer_crew_items')
-          .update({ time_period_id: null })
-          .eq('time_period_id', period.id),
-        supabase
-          .from('offer_transport_items')
-          .update({ time_period_id: null })
-          .eq('time_period_id', period.id),
-      ])
+      await clearOfferTimePeriodRefs(period.id)
 
       let fallbackId: string | null = null
       if (period.category === 'equipment') {
@@ -231,7 +219,7 @@ export default function ManageTimePeriodsDialog({
       }
 
       if (fallbackId && fallbackId !== period.id) {
-        await Promise.all([
+        const reassignResults = await Promise.all([
           supabase
             .from('reserved_items')
             .update({ time_period_id: fallbackId })
@@ -245,8 +233,10 @@ export default function ManageTimePeriodsDialog({
             .update({ time_period_id: fallbackId })
             .eq('time_period_id', period.id),
         ])
+        const reassignErr = reassignResults.find((r) => r.error)?.error
+        if (reassignErr) throw reassignErr
       } else {
-        await Promise.all([
+        const deleteResults = await Promise.all([
           supabase
             .from('reserved_items')
             .delete()
@@ -260,6 +250,8 @@ export default function ManageTimePeriodsDialog({
             .delete()
             .eq('time_period_id', period.id),
         ])
+        const deleteBookingsErr = deleteResults.find((r) => r.error)?.error
+        if (deleteBookingsErr) throw deleteBookingsErr
       }
 
       const { error: delErr } = await supabase

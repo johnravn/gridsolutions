@@ -25,6 +25,7 @@ import { vehicleOwnerBadge } from '@features/vehicles/lib/ownership'
 import { jobBookingConflictsQuery } from '@features/conflicts/api/queries'
 import { conflictAttentionBounds } from '@features/conflicts/utils/conflictAttentionBounds'
 import { vehicleConflictToneByPeriodId } from '@features/conflicts/utils/conflictCategories'
+import { deleteVehicleBooking } from '@features/jobs/api/deleteVehicleBooking'
 import BookVehicleDialog from '../dialogs/BookVehicleDialog'
 import { FetchingBookingsStatus } from './FetchingBookingsStatus'
 import type { ExternalReqStatus, ReservedVehicleRow } from '../../types'
@@ -180,37 +181,7 @@ export default function TransportTab({ jobId }: { jobId: string }) {
   const deleteBooking = async (bookingId: string) => {
     const p = progress('Deleting booking…')
     try {
-      // First, get the time_period_id to check if we should delete it
-      const { data: booking, error: fetchErr } = await supabase
-        .from('reserved_vehicles')
-        .select('time_period_id')
-        .eq('id', bookingId)
-        .single()
-      if (fetchErr) throw fetchErr
-
-      // Check if any other vehicles use this time period
-      const { data: otherBookings, error: checkErr } = await supabase
-        .from('reserved_vehicles')
-        .select('id')
-        .eq('time_period_id', booking.time_period_id)
-        .neq('id', bookingId)
-      if (checkErr) throw checkErr
-
-      // Delete the booking
-      const { error: deleteErr } = await supabase
-        .from('reserved_vehicles')
-        .delete()
-        .eq('id', bookingId)
-      if (deleteErr) throw deleteErr
-
-      // If no other bookings use this time period, delete it
-      if (!otherBookings || otherBookings.length === 0) {
-        const { error: tpDeleteErr } = await supabase
-          .from('time_periods')
-          .delete()
-          .eq('id', booking.time_period_id)
-        if (tpDeleteErr) throw tpDeleteErr
-      }
+      await deleteVehicleBooking(bookingId)
 
       p.success('Deleted', 'Vehicle booking deleted')
       setDeletingBooking(null)
@@ -219,8 +190,12 @@ export default function TransportTab({ jobId }: { jobId: string }) {
         qc.invalidateQueries({ queryKey: ['jobs', jobId, 'time_periods'] }),
         qc.invalidateQueries({ queryKey: ['conflicts'] }),
       ])
-    } catch (e: any) {
-      p.error('Failed to delete', e?.message || 'Please try again.')
+    } catch (e: unknown) {
+      const msg =
+        e && typeof e === 'object' && 'message' in e
+          ? String((e as { message?: string }).message)
+          : 'Please try again.'
+      p.error('Failed to delete', msg || 'Please try again.')
     }
   }
 
