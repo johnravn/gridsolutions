@@ -141,13 +141,10 @@ export async function setOfferLineItemsExpanded(
   preview: ReturnType<Page['getByRole']>,
   expanded: boolean,
 ) {
-  // Expand the settings card if collapsed
+  // Offer line items is always visible above the preview (not under Settings).
   const hint = preview.getByText(
     'Show individual equipment, crew, and transport lines from the offer',
   )
-  if (!(await hint.isVisible().catch(() => false))) {
-    await preview.getByText('Settings', { exact: true }).click()
-  }
   await expect(hint).toBeVisible({ timeout: 10_000 })
   // First switch in the preview is Offer line items; VAT toggle is later.
   const switchControl = preview.getByRole('switch').first()

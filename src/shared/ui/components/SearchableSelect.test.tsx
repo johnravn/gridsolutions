@@ -335,4 +335,44 @@ describe('SearchableSelect', () => {
       }),
     ).not.toBeInTheDocument()
   })
+
+  it('commits typed free text when allowCustomValue is on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const onValueChange = vi.fn()
+
+    renderWithProviders(
+      <SearchableSelect
+        options={options}
+        value=""
+        onValueChange={onValueChange}
+        allowCustomValue
+        placeholder="Type a name"
+        data-testid="search-select"
+      />,
+    )
+
+    const input = screen.getByTestId('search-select')
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'Custom Contact' } })
+    fireEvent.blur(input)
+    await vi.advanceTimersByTimeAsync(250)
+
+    expect(onValueChange).toHaveBeenCalledWith('Custom Contact')
+    vi.useRealTimers()
+  })
+
+  it('keeps a custom value visible when it is not an option', () => {
+    renderWithProviders(
+      <SearchableSelect
+        options={options}
+        value="Free-text name"
+        onValueChange={vi.fn()}
+        allowCustomValue
+        placeholder="Type a name"
+        data-testid="search-select"
+      />,
+    )
+
+    expect(screen.getByTestId('search-select')).toHaveValue('Free-text name')
+  })
 })

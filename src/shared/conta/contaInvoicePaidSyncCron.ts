@@ -109,7 +109,7 @@ async function finishJobRun(
     .update({
       finished_at: new Date().toISOString(),
       status,
-      details: details as Json,
+      details: details as NonNullable<Json>,
       error_message: errorMessage ?? null,
     })
     .eq('id', runId)

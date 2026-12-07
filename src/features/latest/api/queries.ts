@@ -144,7 +144,7 @@ export async function logActivity({
     company_id: companyId,
     activity_type: activityType,
     created_by_user_id: user.id,
-    metadata: metadata as Json,
+    metadata: metadata as NonNullable<Json>,
     title: title || null,
     description: description || null,
   })

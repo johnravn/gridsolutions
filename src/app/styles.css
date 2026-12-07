@@ -1501,24 +1501,6 @@ body:has([data-state='open'].rt-DialogContent) .app-inspector-fab {
   }
 }
 
-.invoice-settings-modules {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-4);
-  padding-top: var(--space-3);
-}
-@media (min-width: 640px) {
-  .invoice-settings-modules {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--space-5);
-    align-items: start;
-  }
-  .invoice-settings-modules > :nth-child(2) {
-    padding-left: var(--space-4);
-    border-left: 1px solid var(--gray-a5);
-  }
-}
-
 /* Section resizer cursor - ensure cursor changes on hover */
 .section-resizer,
 .section-resizer * {

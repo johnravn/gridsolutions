@@ -31,6 +31,11 @@ import { trackManualDescriptionEdit } from '../invoice/InvoiceDescriptionTemplat
 import InvoiceSettingsCards from '../invoice/InvoiceSettingsCards'
 import { jobBookingsForInvoiceQuery } from '../../api/invoiceQueries'
 import {
+  deleteJobInvoiceDraft,
+  jobInvoiceDraftQuery,
+  upsertJobInvoiceDraft,
+} from '../../api/invoiceDraftQueries'
+import {
   createContaInvoiceFromBookings,
   invoiceLinesHaveValidQuantities,
   markJobsInvoiced,
@@ -46,6 +51,7 @@ import {
 } from '../../utils/invoiceSendPayload'
 import { calculateOfferTotalsFromStoredLines } from '../../utils/offerCalculations'
 import { offerDetailQuery } from '../../api/offerQueries'
+import type { JobInvoiceDraftData } from '../../api/invoiceDraftQueries'
 import type {
   BookingInvoiceLine,
   BookingsForInvoice,
@@ -111,7 +117,10 @@ export default function InvoiceTab({
   const invoiceSendInFlightRef = React.useRef(false)
   const bookingsPreviewSyncRef = React.useRef<string | null>(null)
   const [expandOfferLines, setExpandOfferLines] = React.useState(false)
-  const [settingsExpanded, setSettingsExpanded] = React.useState(false)
+  const [patternExpanded, setPatternExpanded] = React.useState(false)
+  /** When set, the offer expand-lines effect overlays this draft once then clears. */
+  const pendingDraftRestoreRef = React.useRef<JobInvoiceDraftData | null>(null)
+  const draftAutosaveReadyRef = React.useRef(false)
 
   const beginInvoiceSend = (): boolean => {
     if (invoiceSendInFlightRef.current) return false
@@ -126,6 +135,8 @@ export default function InvoiceTab({
   }
 
   const closeInvoicePreview = () => {
+    draftAutosaveReadyRef.current = false
+    pendingDraftRestoreRef.current = null
     setPreviewOffer(null)
     setPreviewBookings(null)
     setPreviewSourceOffer(null)
@@ -133,7 +144,7 @@ export default function InvoiceTab({
     bookingsPreviewSyncRef.current = null
     setHighlightedLineIds(new Set())
     setExpandOfferLines(false)
-    setSettingsExpanded(false)
+    setPatternExpanded(false)
   }
 
   const closeManualSendDialog = () => {
@@ -191,6 +202,11 @@ export default function InvoiceTab({
       defaultVatPercent: 25,
     }),
     enabled: !!companyId,
+  })
+
+  const { data: invoiceDraft } = useQuery({
+    ...jobInvoiceDraftQuery({ jobId }),
+    enabled: !!companyId && !!jobId,
   })
 
   // EHF status for bookings preview (checked when preview opens)
@@ -272,12 +288,33 @@ export default function InvoiceTab({
   // When expandOfferLines toggles, rebuild bookings from offer detail
   React.useEffect(() => {
     if (!previewSourceOffer) return
+    const pendingDraft = pendingDraftRestoreRef.current
+    // Wait for offer detail when restoring an expanded-lines draft.
+    if (pendingDraft?.expandOfferLines && expandOfferLines && !offerDetail) {
+      return
+    }
+
     if (expandOfferLines && offerDetail) {
       const expanded = offerLinesToBookings(offerDetail)
       setPreviewBookings(expanded)
-      setEditedInvoiceLines(expanded.all)
-      setLineDiscountOverrides(equipmentDiscountOverridesFromOffer(offerDetail))
-      setManualDescriptionOverrides(new Set())
+      if (pendingDraft) {
+        setEditedInvoiceLines(
+          pendingDraft.editedLines.length > 0
+            ? pendingDraft.editedLines
+            : expanded.all,
+        )
+        setLineDiscountOverrides(pendingDraft.lineDiscountOverrides)
+        setManualDescriptionOverrides(
+          new Set(pendingDraft.manualDescriptionLineIds ?? []),
+        )
+        pendingDraftRestoreRef.current = null
+      } else {
+        setEditedInvoiceLines(expanded.all)
+        setLineDiscountOverrides(
+          equipmentDiscountOverridesFromOffer(offerDetail),
+        )
+        setManualDescriptionOverrides(new Set())
+      }
     } else if (!expandOfferLines) {
       const totalExVat =
         acceptedOfferTotalExVat ?? previewSourceOffer.total_after_discount
@@ -289,15 +326,82 @@ export default function InvoiceTab({
         ),
       })
       setPreviewBookings(oneLineBookings)
-      setEditedInvoiceLines(oneLineBookings.all)
-      setLineDiscountOverrides({})
-      setManualDescriptionOverrides(new Set())
+      if (pendingDraft) {
+        setEditedInvoiceLines(
+          pendingDraft.editedLines.length > 0
+            ? pendingDraft.editedLines
+            : oneLineBookings.all,
+        )
+        setLineDiscountOverrides(pendingDraft.lineDiscountOverrides)
+        setManualDescriptionOverrides(
+          new Set(pendingDraft.manualDescriptionLineIds ?? []),
+        )
+        pendingDraftRestoreRef.current = null
+      } else {
+        setEditedInvoiceLines(oneLineBookings.all)
+        setLineDiscountOverrides({})
+        setManualDescriptionOverrides(new Set())
+      }
     }
   }, [
     expandOfferLines,
     offerDetail,
     previewSourceOffer,
     acceptedOfferTotalExVat,
+  ])
+
+  // Autosave one draft per job while Conta preview is open
+  React.useEffect(() => {
+    if (!previewBookings || !companyId || !draftAutosaveReadyRef.current) return
+
+    const timer = window.setTimeout(() => {
+      if (!draftAutosaveReadyRef.current || !previewBookings) return
+      const draftData: JobInvoiceDraftData = {
+        version: 1,
+        basis: previewSourceOffer ? 'offer' : 'bookings',
+        offerId: previewSourceOffer?.id ?? null,
+        expandOfferLines,
+        invoiceWithVat,
+        message: invoicePreviewMessage,
+        ourRef: invoicePreviewOurRef,
+        theirRef: invoicePreviewTheirRef,
+        lineDiscountOverrides,
+        editedLines:
+          editedInvoiceLines.length > 0
+            ? editedInvoiceLines
+            : previewBookings.all,
+        manualDescriptionLineIds: Array.from(manualDescriptionOverrides),
+      }
+      void upsertJobInvoiceDraft({
+        jobId,
+        companyId,
+        draftData,
+        updatedByUserId: authUser?.id ?? null,
+      })
+        .then(() => {
+          qc.invalidateQueries({ queryKey: ['jobs', jobId, 'invoice-draft'] })
+        })
+        .catch(() => {
+          // Silent: draft save should not interrupt invoicing.
+        })
+    }, 600)
+
+    return () => window.clearTimeout(timer)
+  }, [
+    previewBookings,
+    previewSourceOffer,
+    companyId,
+    jobId,
+    expandOfferLines,
+    invoiceWithVat,
+    invoicePreviewMessage,
+    invoicePreviewOurRef,
+    invoicePreviewTheirRef,
+    lineDiscountOverrides,
+    editedInvoiceLines,
+    manualDescriptionOverrides,
+    authUser?.id,
+    qc,
   ])
 
   // Customer contacts for "their ref" dropdown
@@ -602,6 +706,13 @@ export default function InvoiceTab({
           : 'The invoice was created and sent through Conta.',
       )
 
+      try {
+        await deleteJobInvoiceDraft(jobId)
+        qc.invalidateQueries({ queryKey: ['jobs', jobId, 'invoice-draft'] })
+      } catch {
+        // Draft cleanup is best-effort; Conta invoice already succeeded.
+      }
+
       // Update job status to 'invoiced' if not already
       await markJobsInvoiced([jobId])
       qc.setQueryData<JobDetail | null>(['jobs-detail', jobId], (old) =>
@@ -737,6 +848,35 @@ export default function InvoiceTab({
     setLineDiscountOverrides({})
     setEditedInvoiceLines(oneLineBookings.all)
     setInvoiceWithVat(true)
+    setExpandOfferLines(false)
+    setManualDescriptionOverrides(new Set())
+
+    const draft = invoiceDraft?.draft_data
+    if (
+      draft &&
+      draft.basis === 'offer' &&
+      (draft.offerId ?? null) === offer.id
+    ) {
+      pendingDraftRestoreRef.current = draft
+      setInvoicePreviewMessage(draft.message)
+      setInvoicePreviewOurRef(draft.ourRef)
+      setInvoicePreviewTheirRef(draft.theirRef)
+      setInvoiceWithVat(draft.invoiceWithVat)
+      setExpandOfferLines(draft.expandOfferLines === true)
+      if (!draft.expandOfferLines) {
+        setLineDiscountOverrides(draft.lineDiscountOverrides)
+        setEditedInvoiceLines(
+          draft.editedLines.length > 0
+            ? draft.editedLines
+            : oneLineBookings.all,
+        )
+        setManualDescriptionOverrides(
+          new Set(draft.manualDescriptionLineIds ?? []),
+        )
+        pendingDraftRestoreRef.current = null
+      }
+    }
+    draftAutosaveReadyRef.current = true
   }
 
   const handleCreateInvoiceFromBookings = async () => {
@@ -802,6 +942,24 @@ export default function InvoiceTab({
     setLineDiscountOverrides(bookings.equipmentDiscountOverrides ?? {})
     setEditedInvoiceLines(bookings.all)
     setInvoiceWithVat(true)
+    setExpandOfferLines(false)
+    setManualDescriptionOverrides(new Set())
+
+    const draft = invoiceDraft?.draft_data
+    if (draft && draft.basis === 'bookings') {
+      setInvoicePreviewMessage(draft.message)
+      setInvoicePreviewOurRef(draft.ourRef)
+      setInvoicePreviewTheirRef(draft.theirRef)
+      setInvoiceWithVat(draft.invoiceWithVat)
+      setLineDiscountOverrides(draft.lineDiscountOverrides)
+      setEditedInvoiceLines(
+        draft.editedLines.length > 0 ? draft.editedLines : bookings.all,
+      )
+      setManualDescriptionOverrides(
+        new Set(draft.manualDescriptionLineIds ?? []),
+      )
+    }
+    draftAutosaveReadyRef.current = true
   }
 
   const handleAddInvoiceLine = () => {
@@ -1247,8 +1405,8 @@ export default function InvoiceTab({
                   </Box>
                 )}
                 <InvoiceSettingsCards
-                  expanded={settingsExpanded}
-                  onExpandedChange={setSettingsExpanded}
+                  patternExpanded={patternExpanded}
+                  onPatternExpandedChange={setPatternExpanded}
                   companyId={companyId}
                   lines={
                     editedInvoiceLines.length > 0
