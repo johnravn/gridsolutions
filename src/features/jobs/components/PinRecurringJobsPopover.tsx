@@ -33,10 +33,10 @@ export default function PinRecurringJobsPopover({
   const { success, error: toastError } = useToast()
   const [open, setOpen] = React.useState(false)
 
-  const leadSeriesQuery = useQuery({
+  // Checklist is company-wide; pins remain a personal preference.
+  const companySeriesQuery = useQuery({
     ...recurringJobsIndexQuery({
       companyId,
-      projectLeadUserId: userId,
       includeArchived: false,
     }),
     enabled: open && !!companyId && !!userId,
@@ -83,7 +83,7 @@ export default function PinRecurringJobsPopover({
     void saveMut.mutateAsync(next)
   }
 
-  const series = leadSeriesQuery.data ?? []
+  const series = companySeriesQuery.data ?? []
   const pinCount = pinnedQuery.data?.length ?? 0
 
   const triggerButton =
@@ -140,17 +140,17 @@ export default function PinRecurringJobsPopover({
               Pin recurring jobs
             </Text>
             <Text size="1" color="gray" as="p" mt="1">
-              Checked series stay at the top of your Jobs list. Only series
-              where you are project lead.
+              Checked series stay at the top of your Jobs list. Any company
+              recurring job can be pinned; pins are only for you.
             </Text>
           </Box>
-          {leadSeriesQuery.isLoading ? (
+          {companySeriesQuery.isLoading ? (
             <Text size="2" color="gray">
               Loading…
             </Text>
           ) : series.length === 0 ? (
             <Text size="2" color="gray">
-              No recurring jobs where you are project lead.
+              No recurring jobs in this company.
             </Text>
           ) : (
             <Flex direction="column" gap="2">

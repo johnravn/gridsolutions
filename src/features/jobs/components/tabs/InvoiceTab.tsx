@@ -12,7 +12,7 @@ import {
   Text,
   Tooltip,
 } from '@radix-ui/themes'
-import { CheckCircle, Eye, GoogleDocs, XmarkCircle } from 'iconoir-react'
+import { CheckCircle, Eye, GoogleDocs, Page, XmarkCircle } from 'iconoir-react'
 import { supabase } from '@shared/api/supabase'
 import { useToast } from '@shared/ui/toast/ToastProvider'
 import { useCompany } from '@shared/companies/CompanyProvider'
@@ -121,6 +121,10 @@ export default function InvoiceTab({
   /** When set, the offer expand-lines effect overlays this draft once then clears. */
   const pendingDraftRestoreRef = React.useRef<JobInvoiceDraftData | null>(null)
   const draftAutosaveReadyRef = React.useRef(false)
+  const [draftSaveStatus, setDraftSaveStatus] = React.useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle')
+  const [draftRestoredNotice, setDraftRestoredNotice] = React.useState(false)
 
   const beginInvoiceSend = (): boolean => {
     if (invoiceSendInFlightRef.current) return false
@@ -137,6 +141,8 @@ export default function InvoiceTab({
   const closeInvoicePreview = () => {
     draftAutosaveReadyRef.current = false
     pendingDraftRestoreRef.current = null
+    setDraftSaveStatus('idle')
+    setDraftRestoredNotice(false)
     setPreviewOffer(null)
     setPreviewBookings(null)
     setPreviewSourceOffer(null)
@@ -354,6 +360,7 @@ export default function InvoiceTab({
   React.useEffect(() => {
     if (!previewBookings || !companyId || !draftAutosaveReadyRef.current) return
 
+    setDraftSaveStatus('saving')
     const timer = window.setTimeout(() => {
       if (!draftAutosaveReadyRef.current || !previewBookings) return
       const draftData: JobInvoiceDraftData = {
@@ -379,10 +386,11 @@ export default function InvoiceTab({
         updatedByUserId: authUser?.id ?? null,
       })
         .then(() => {
+          setDraftSaveStatus('saved')
           qc.invalidateQueries({ queryKey: ['jobs', jobId, 'invoice-draft'] })
         })
         .catch(() => {
-          // Silent: draft save should not interrupt invoicing.
+          setDraftSaveStatus('error')
         })
     }, 600)
 
@@ -802,10 +810,8 @@ export default function InvoiceTab({
     })
   }
 
-  /** Open the unified invoice preview from the accepted offer (one line = offer total). */
-  const handleCreateInvoiceFromOffer = async () => {
-    const offer = acceptedOffers[0]
-    if (!offer) return
+  /** Open the unified invoice preview from an accepted offer (one line = offer total). */
+  const openInvoicePreviewFromOffer = async (offer: JobOffer) => {
     if (!accountingConfig?.accounting_organization_id) {
       info(
         'Accounting Integration Required',
@@ -850,6 +856,7 @@ export default function InvoiceTab({
     setInvoiceWithVat(true)
     setExpandOfferLines(false)
     setManualDescriptionOverrides(new Set())
+    setDraftRestoredNotice(false)
 
     const draft = invoiceDraft?.draft_data
     if (
@@ -863,6 +870,7 @@ export default function InvoiceTab({
       setInvoicePreviewTheirRef(draft.theirRef)
       setInvoiceWithVat(draft.invoiceWithVat)
       setExpandOfferLines(draft.expandOfferLines === true)
+      setDraftRestoredNotice(true)
       if (!draft.expandOfferLines) {
         setLineDiscountOverrides(draft.lineDiscountOverrides)
         setEditedInvoiceLines(
@@ -877,6 +885,13 @@ export default function InvoiceTab({
       }
     }
     draftAutosaveReadyRef.current = true
+    setDraftSaveStatus(invoiceDraft ? 'saved' : 'idle')
+  }
+
+  const handleCreateInvoiceFromOffer = async () => {
+    const offer = acceptedOffers[0]
+    if (!offer) return
+    await openInvoicePreviewFromOffer(offer)
   }
 
   const handleCreateInvoiceFromBookings = async () => {
@@ -944,6 +959,7 @@ export default function InvoiceTab({
     setInvoiceWithVat(true)
     setExpandOfferLines(false)
     setManualDescriptionOverrides(new Set())
+    setDraftRestoredNotice(false)
 
     const draft = invoiceDraft?.draft_data
     if (draft && draft.basis === 'bookings') {
@@ -958,8 +974,46 @@ export default function InvoiceTab({
       setManualDescriptionOverrides(
         new Set(draft.manualDescriptionLineIds ?? []),
       )
+      setDraftRestoredNotice(true)
     }
     draftAutosaveReadyRef.current = true
+    setDraftSaveStatus(invoiceDraft ? 'saved' : 'idle')
+  }
+
+  const handleResumeInvoiceDraft = async () => {
+    const draft = invoiceDraft?.draft_data
+    if (!draft) return
+    if (draft.basis === 'offer') {
+      const offer =
+        acceptedOffers.find((o) => o.id === (draft.offerId ?? null)) ??
+        acceptedOffers[0]
+      if (!offer) {
+        info(
+          'Draft offer unavailable',
+          'The saved draft was based on an accepted offer that is no longer available. Open From bookings instead, or create a new draft.',
+        )
+        return
+      }
+      await openInvoicePreviewFromOffer(offer)
+      return
+    }
+    await handleCreateInvoiceFromBookings()
+  }
+
+  const handleDiscardInvoiceDraft = async () => {
+    try {
+      await deleteJobInvoiceDraft(jobId)
+      await qc.invalidateQueries({ queryKey: ['jobs', jobId, 'invoice-draft'] })
+      success(
+        'Draft discarded',
+        'The saved invoice draft for this job was removed.',
+      )
+    } catch (e) {
+      toastError(
+        'Could not discard draft',
+        e instanceof Error ? e.message : 'Unknown error',
+      )
+    }
   }
 
   const handleAddInvoiceLine = () => {
@@ -1221,6 +1275,76 @@ export default function InvoiceTab({
             ? 'This job is part of a recurring series. Invoice from bookings on this job (one line per booking), or optionally from an accepted offer.'
             : 'Choose to invoice from the accepted offer (one line with the offer total) or from bookings on the job (one line per booking).'}
         </Text>
+        {invoiceDraft?.draft_data && !previewBookings && !previewOffer ? (
+          <Box
+            mb="3"
+            p="3"
+            style={{
+              borderRadius: 8,
+              background: 'var(--blue-a2)',
+              border: '1px solid var(--blue-a6)',
+            }}
+          >
+            <Flex
+              direction={{ initial: 'column', sm: 'row' }}
+              align={{ sm: 'center' }}
+              justify="between"
+              gap="3"
+              wrap="wrap"
+            >
+              <Flex gap="2" align="start" style={{ minWidth: 0 }}>
+                <Page
+                  width={16}
+                  height={16}
+                  color="var(--blue-9)"
+                  style={{ flexShrink: 0, marginTop: 2 }}
+                />
+                <Box style={{ minWidth: 0 }}>
+                  <Text size="2" weight="medium" as="div">
+                    Draft saved
+                  </Text>
+                  <Text size="1" color="gray" as="div">
+                    {invoiceDraft.draft_data.basis === 'offer'
+                      ? 'From accepted offer'
+                      : 'From bookings'}
+                    {' · '}
+                    Last saved{' '}
+                    {new Date(invoiceDraft.updated_at).toLocaleString('nb-NO', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                    . Resume restores your message, refs, lines, and discounts.
+                  </Text>
+                </Box>
+              </Flex>
+              <Flex gap="2" wrap="wrap">
+                <Button
+                  size="2"
+                  onClick={() => {
+                    void handleResumeInvoiceDraft()
+                  }}
+                  disabled={!canSendInvoice || isSendingInvoice}
+                >
+                  Resume draft
+                </Button>
+                <Button
+                  size="2"
+                  variant="soft"
+                  color="gray"
+                  onClick={() => {
+                    void handleDiscardInvoiceDraft()
+                  }}
+                  disabled={isSendingInvoice}
+                >
+                  Discard
+                </Button>
+              </Flex>
+            </Flex>
+          </Box>
+        ) : null}
         <Flex gap="3" wrap="wrap">
           {isRecurringMember ? (
             <>
@@ -1350,10 +1474,32 @@ export default function InvoiceTab({
             <Flex justify="between" align="start" gap="3">
               <Box style={{ minWidth: 0 }}>
                 <Dialog.Title>Invoice Preview</Dialog.Title>
-                <Dialog.Description size="2" color="gray" mb="4">
+                <Dialog.Description size="2" color="gray" mb="2">
                   Review the invoice details before creating it in your
                   accounting software.
                 </Dialog.Description>
+                {previewBookings ? (
+                  <Text
+                    size="1"
+                    color={draftSaveStatus === 'error' ? 'red' : 'gray'}
+                    mb="4"
+                    as="p"
+                  >
+                    {draftSaveStatus === 'saving'
+                      ? 'Saving draft…'
+                      : draftSaveStatus === 'error'
+                        ? 'Draft could not be saved. Your edits stay in this window until you close it.'
+                        : draftSaveStatus === 'saved'
+                          ? draftRestoredNotice
+                            ? 'Draft restored · auto-saves while this preview is open'
+                            : 'Draft saved · one draft per job'
+                          : draftRestoredNotice
+                            ? 'Draft restored · changes will auto-save'
+                            : 'Edits auto-save as a draft for this job'}
+                  </Text>
+                ) : (
+                  <Box mb="4" />
+                )}
               </Box>
               <DialogCloseIconButton disabled={isSendingInvoice} />
             </Flex>
