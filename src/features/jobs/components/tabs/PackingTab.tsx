@@ -158,7 +158,16 @@ function clearPackingLocalStorageForJob(jobId: string) {
 
 export default function PackingTab({ jobId }: { jobId: string }) {
   const { companyRole } = useAuthz()
-  const canLoad = companyRole !== 'freelancer'
+  // Any company member with a known role (including freelancers) can start/do loading.
+  const canLoad =
+    companyRole === 'owner' ||
+    companyRole === 'employee' ||
+    companyRole === 'super_user' ||
+    companyRole === 'freelancer'
+  const canResetPacking =
+    companyRole === 'owner' ||
+    companyRole === 'employee' ||
+    companyRole === 'super_user'
   const { companyId } = useCompany()
   const { data, isLoading, error } = useQuery({
     queryKey: ['jobs.packing', jobId],
@@ -528,6 +537,7 @@ export default function PackingTab({ jobId }: { jobId: string }) {
                 slips.byVehicle[v.vehicleBookingId] ?? { items: [], groups: [] }
               }
               canLoad={canLoad}
+              canResetPacking={canResetPacking}
               companyId={companyId}
               sessions={sessionsByVehicle.get(v.vehicleBookingId) ?? []}
             />
@@ -602,6 +612,7 @@ function VehiclePackingCard({
   vehicleDisplay,
   slip,
   canLoad,
+  canResetPacking,
   companyId,
   sessions,
 }: {
@@ -610,6 +621,7 @@ function VehiclePackingCard({
   vehicleDisplay: string
   slip: PackingSlip
   canLoad: boolean
+  canResetPacking: boolean
   companyId: string | null
   sessions: Array<PackingSessionRow>
 }) {
@@ -1035,39 +1047,44 @@ function VehiclePackingCard({
                       Continue loading
                     </Button>
                   )}
-                <AlertDialog.Root open={resetOpen} onOpenChange={setResetOpen}>
-                  <AlertDialog.Trigger>
-                    <Button variant="soft" color="red">
-                      Reset packing
-                    </Button>
-                  </AlertDialog.Trigger>
-                  <AlertDialog.Content maxWidth="520px">
-                    <AlertDialog.Title>
-                      Reset packing for this job?
-                    </AlertDialog.Title>
-                    <AlertDialog.Description>
-                      This will delete all packing confirmations for this job
-                      (including partial packings) and clear local packing
-                      cache.
-                    </AlertDialog.Description>
-                    <Flex gap="3" mt="4" justify="end">
-                      <AlertDialog.Cancel>
-                        <Button variant="soft">Cancel</Button>
-                      </AlertDialog.Cancel>
-                      <AlertDialog.Action>
-                        <Button
-                          color="red"
-                          onClick={async () => {
-                            setResetOpen(false)
-                            await resetJobPacking()
-                          }}
-                        >
-                          Reset
-                        </Button>
-                      </AlertDialog.Action>
-                    </Flex>
-                  </AlertDialog.Content>
-                </AlertDialog.Root>
+                {canResetPacking ? (
+                  <AlertDialog.Root
+                    open={resetOpen}
+                    onOpenChange={setResetOpen}
+                  >
+                    <AlertDialog.Trigger>
+                      <Button variant="soft" color="red">
+                        Reset packing
+                      </Button>
+                    </AlertDialog.Trigger>
+                    <AlertDialog.Content maxWidth="520px">
+                      <AlertDialog.Title>
+                        Reset packing for this job?
+                      </AlertDialog.Title>
+                      <AlertDialog.Description>
+                        This will delete all packing confirmations for this job
+                        (including partial packings) and clear local packing
+                        cache.
+                      </AlertDialog.Description>
+                      <Flex gap="3" mt="4" justify="end">
+                        <AlertDialog.Cancel>
+                          <Button variant="soft">Cancel</Button>
+                        </AlertDialog.Cancel>
+                        <AlertDialog.Action>
+                          <Button
+                            color="red"
+                            onClick={async () => {
+                              setResetOpen(false)
+                              await resetJobPacking()
+                            }}
+                          >
+                            Reset
+                          </Button>
+                        </AlertDialog.Action>
+                      </Flex>
+                    </AlertDialog.Content>
+                  </AlertDialog.Root>
+                ) : null}
               </Flex>
             </Flex>
           </Flex>

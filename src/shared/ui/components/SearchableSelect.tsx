@@ -55,6 +55,12 @@ type Props = {
   size?: '1' | '2' | '3'
   /** After picking an option, clear the input instead of showing the label (search-to-add). */
   clearOnSelect?: boolean
+  /**
+   * When true, typed text that does not match an option is kept as the value
+   * (committed on blur / Enter). Option `value` should equal the display text
+   * when using this for free-text fields.
+   */
+  allowCustomValue?: boolean
   renderOption?: (
     option: SearchableSelectOption,
     ctx: SearchableSelectRenderContext,
@@ -277,6 +283,7 @@ export function SearchableSelect({
   resultCount,
   size,
   clearOnSelect = false,
+  allowCustomValue = false,
   renderOption,
 }: Props) {
   const [inputValue, setInputValue] = React.useState('')
@@ -295,8 +302,13 @@ export function SearchableSelect({
     [options, value],
   )
 
+  const customDisplay =
+    allowCustomValue && value && !selectedOption ? value : ''
+
   const displayValue =
-    open || clearOnSelect ? inputValue : (selectedOption?.label ?? inputValue)
+    open || clearOnSelect
+      ? inputValue
+      : (selectedOption?.label ?? (customDisplay || inputValue))
 
   const filteredOptions = React.useMemo(() => {
     if (!filterLocally || !inputValue.trim()) return options
@@ -312,10 +324,12 @@ export function SearchableSelect({
     if (clearOnSelect) return
     if (value && selectedOption) {
       setInputValue(selectedOption.label)
+    } else if (allowCustomValue && value) {
+      setInputValue(value)
     } else if (!open) {
       setInputValue('')
     }
-  }, [value, selectedOption, open, clearOnSelect])
+  }, [value, selectedOption, open, clearOnSelect, allowCustomValue])
 
   React.useEffect(() => {
     setHighlightedIndex(null)
@@ -337,6 +351,16 @@ export function SearchableSelect({
     }
   }, [highlightedIndex])
 
+  const commitCustomValue = (raw: string) => {
+    const next = raw.trim()
+    if (next === value) {
+      setInputValue(next)
+      return
+    }
+    onValueChange(next)
+    setInputValue(next)
+  }
+
   const handleFocus = () => {
     setOpenState(true, setOpen, onOpenChange)
     if (clearOnSelect) {
@@ -345,6 +369,9 @@ export function SearchableSelect({
     }
     if (value && selectedOption) {
       setInputValue(selectedOption.label)
+      setTimeout(() => inputRef.current?.select(), 0)
+    } else if (allowCustomValue && value) {
+      setInputValue(value)
       setTimeout(() => inputRef.current?.select(), 0)
     }
   }
@@ -357,6 +384,10 @@ export function SearchableSelect({
       }
       setOpenState(false, setOpen, onOpenChange)
       if (clearOnSelect) return
+      if (allowCustomValue) {
+        commitCustomValue(inputValue)
+        return
+      }
       if (value && selectedOption) {
         setInputValue(selectedOption.label)
       } else {
@@ -403,6 +434,14 @@ export function SearchableSelect({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
+      setOpenState(false, setOpen, onOpenChange)
+      inputRef.current?.blur()
+      return
+    }
+
+    if (e.key === 'Enter' && allowCustomValue && highlightedIndex === null) {
+      e.preventDefault()
+      commitCustomValue(inputValue)
       setOpenState(false, setOpen, onOpenChange)
       inputRef.current?.blur()
       return

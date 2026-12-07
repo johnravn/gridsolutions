@@ -625,16 +625,14 @@ function BookingsInvoicePreview({
             </Text>
             <SearchableSelect
               options={contacts.map((c) => ({
-                value: c.id,
+                value: c.name,
                 label: c.name,
               }))}
-              value={contacts.find((c) => c.name === theirRef)?.id ?? ''}
-              onValueChange={(v) => {
-                const opt = contacts.find((c) => c.id === v)
-                onTheirRefChange(opt ? opt.name : '')
-              }}
-              placeholder="Search contact…"
-              emptyMessage="No contacts found"
+              value={theirRef}
+              onValueChange={onTheirRefChange}
+              allowCustomValue
+              placeholder="Search or type a name…"
+              emptyMessage="No contacts found — type a name instead"
               dropdownMaxWidth={280}
               style={{ minWidth: 220 }}
             />
