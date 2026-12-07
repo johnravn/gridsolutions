@@ -60,6 +60,7 @@ import {
   recurringJobDetailQuery,
   recurringJobsIndexQuery,
 } from '../api/recurringJobQueries'
+import { pinnedRecurringJobsPreferenceQuery } from '../api/pinnedRecurringJobsPreference'
 import { useAutoUpdateJobsListJobStatuses } from '../hooks/useAutoUpdateJobsListJobStatuses'
 import { filterScopedRecurringMemberJobs } from '../utils/filterScopedRecurringMemberJobs'
 import { jobsListHasRestrictiveFilters } from '../utils/jobsListHasRestrictiveFilters'
@@ -69,6 +70,7 @@ import { useJobCrewRoleIds } from '../hooks/useJobCrewRoleIds'
 import JobDialog from './dialogs/JobDialog'
 import { JobStatusWithVerified } from './JobStatusWithVerified'
 import { JobsListEmptyState } from './JobsListEmptyState'
+import PinRecurringJobsPopover from './PinRecurringJobsPopover'
 import RecurringJobDialog from './dialogs/RecurringJobDialog'
 import RecurringJobListRow from './RecurringJobListRow'
 import type { JobsIndexPageResult } from '../api/queries'
@@ -287,13 +289,31 @@ export default function JobsList({
     enabled: !!companyId && !!selectedJobId,
   })
 
-  const { data: pinnedRecurringJobs = [] } = useQuery({
+  const { data: recurringJobsIndex = [] } = useQuery({
     ...recurringJobsIndexQuery({
       companyId: companyId ?? '__none__',
       includeArchived: false,
     }),
     enabled: !!companyId && companyRole !== 'freelancer',
   })
+
+  const { data: pinnedRecurringJobIds = [] } = useQuery({
+    ...pinnedRecurringJobsPreferenceQuery({
+      userId: userId ?? '__none__',
+      companyId: companyId ?? '__none__',
+    }),
+    enabled: !!companyId && !!userId && companyRole !== 'freelancer',
+  })
+
+  const pinnedIdSet = React.useMemo(
+    () => new Set(pinnedRecurringJobIds),
+    [pinnedRecurringJobIds],
+  )
+
+  const pinnedRecurringJobs = React.useMemo(() => {
+    if (pinnedIdSet.size === 0) return []
+    return recurringJobsIndex.filter((row) => pinnedIdSet.has(row.id))
+  }, [recurringJobsIndex, pinnedIdSet])
 
   const { data: searchableRecurringJobs = [] } = useQuery({
     ...recurringJobsIndexQuery({
@@ -304,15 +324,19 @@ export default function JobsList({
     enabled: !!companyId && debouncedSearch.trim().length > 0,
   })
 
-  const pinnedIds = React.useMemo(
-    () => new Set(pinnedRecurringJobs.map((r) => r.id)),
-    [pinnedRecurringJobs],
-  )
-
   const searchRecurringHits = React.useMemo(() => {
     if (!debouncedSearch.trim()) return []
-    return searchableRecurringJobs.filter((r) => !pinnedIds.has(r.id))
-  }, [debouncedSearch, searchableRecurringJobs, pinnedIds])
+    return searchableRecurringJobs.filter((r) => !pinnedIdSet.has(r.id))
+  }, [debouncedSearch, searchableRecurringJobs, pinnedIdSet])
+
+  const pinChooser =
+    companyId && userId && companyRole !== 'freelancer' ? (
+      <PinRecurringJobsPopover
+        companyId={companyId}
+        userId={userId}
+        variant="collapse"
+      />
+    ) : null
 
   React.useEffect(() => {
     if (!companyId || !selectedJobId) return
@@ -923,21 +947,24 @@ export default function JobsList({
                     </Badge>
                   )}
                 </Flex>
-                {recurringJobsOpen && (
-                  <Button
-                    size="1"
-                    variant="ghost"
-                    color="gray"
-                    aria-label="Hide recurring jobs"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setRecurringJobsOpen(false)
-                    }}
-                    style={recurringHideButtonStyle}
-                  >
-                    Hide
-                  </Button>
-                )}
+                <Flex align="center" gap="1" style={{ flexShrink: 0 }}>
+                  {pinChooser}
+                  {recurringJobsOpen && (
+                    <Button
+                      size="1"
+                      variant="ghost"
+                      color="gray"
+                      aria-label="Hide recurring jobs"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setRecurringJobsOpen(false)
+                      }}
+                      style={recurringHideButtonStyle}
+                    >
+                      Hide
+                    </Button>
+                  )}
+                </Flex>
               </Flex>
               {recurringJobsOpen &&
                 pinnedRecurringJobs.map((row) => (
@@ -1116,28 +1143,31 @@ export default function JobsList({
                 </Badge>
               )}
             </Flex>
-            {recurringJobsOpen && (
-              <Button
-                size="1"
-                variant="ghost"
-                color="gray"
-                aria-label="Hide recurring jobs"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setRecurringJobsOpen(false)
-                }}
-                style={{
-                  ...recurringHideButtonStyle,
-                  opacity: showRecurringHide ? 1 : 0,
-                  pointerEvents: showRecurringHide ? 'auto' : 'none',
-                  transition: motionRevealTransition(['opacity'], {
-                    ease: motionEaseRevealOut,
-                  }),
-                }}
-              >
-                Hide
-              </Button>
-            )}
+            <Flex align="center" gap="1" style={{ flexShrink: 0 }}>
+              {pinChooser}
+              {recurringJobsOpen && (
+                <Button
+                  size="1"
+                  variant="ghost"
+                  color="gray"
+                  aria-label="Hide recurring jobs"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setRecurringJobsOpen(false)
+                  }}
+                  style={{
+                    ...recurringHideButtonStyle,
+                    opacity: showRecurringHide ? 1 : 0,
+                    pointerEvents: showRecurringHide ? 'auto' : 'none',
+                    transition: motionRevealTransition(['opacity'], {
+                      ease: motionEaseRevealOut,
+                    }),
+                  }}
+                >
+                  Hide
+                </Button>
+              )}
+            </Flex>
           </Flex>
           {recurringJobsOpen &&
             pinnedRecurringJobs.map((row) => (

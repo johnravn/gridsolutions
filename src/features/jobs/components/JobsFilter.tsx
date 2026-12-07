@@ -411,8 +411,8 @@ function JobsFilterBody({
           />
         </Flex>
         <Text size="1" color="gray">
-          Generated jobs from recurring templates. Off keeps those in the pin at
-          the top.
+          Generated jobs from recurring templates. Off keeps pinned series at
+          the top only.
         </Text>
       </Flex>
 
