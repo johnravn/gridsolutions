@@ -29,6 +29,7 @@ import {
 import JobsList from '../components/JobsList'
 import JobsFilter, { DEFAULT_STATUS_FILTER } from '../components/JobsFilter'
 import JobInspector from '../components/JobInspector'
+import PinRecurringJobsPopover from '../components/PinRecurringJobsPopover'
 import RecurringJobInspector from '../components/RecurringJobInspector'
 import SyncContaPaidInvoicesDialog from '../components/dialogs/SyncContaPaidInvoicesDialog'
 import { jobsIndexInfiniteQuery } from '../api/queries'
@@ -520,6 +521,13 @@ export default function JobsPage() {
             <CloudSync width={22} height={22} />
           </IconButton>
         </Box>
+      )}
+      {companyId && userId && companyRole !== 'freelancer' && (
+        <PinRecurringJobsPopover
+          companyId={companyId}
+          userId={userId}
+          variant="header"
+        />
       )}
       <JobsFilter
         statusFilter={statusFilter}
